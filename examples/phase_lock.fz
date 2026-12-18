@@ -1,0 +1,60 @@
+# phase_lock.fz - a tracking loop: a controller with state follows drifting phases.
+#
+# Each of NCH independent channels is one qubit:  h; rz(phi - est + pi/2); h; measure.
+# The probability of reading 1 is (1 + sin(phi - est)) / 2, so  2*m - 1  is an
+# error signal with the sign of the mismatch. A proportional-integral controller
+# (two state variables per channel) keeps est locked to phi while phi drifts.
+#
+# phi is a synthetic "unknown" generated inside the loop; in a real use it is
+# whatever the circuit is sensitive to. No neurons, no synapses: the same
+# compiler, IR and runtime as the spiking examples.
+# Every number is a placeholder.
+
+model phase_lock;
+
+const NCH   = 8;
+const SHOTS = 16;
+const kp    = 0.35;
+const ki    = 0.04;
+dt = 1*ms;
+
+circuit probe on qpu {
+  qubit[NCH] q;
+  bit[NCH] c;
+  input array[float[64], NCH] d;       # d = phi - est
+  for int i in [0:NCH-1] {
+    h q[i];
+    rz(d[i] + pi / 2) q[i];
+    h q[i];
+  }
+  c = measure q;
+}
+
+state phi[NCH]   = 0.3 * i;            # the quantity being tracked
+state est[NCH]   = 0;                  # the controller's estimate
+state integ[NCH] = 0;                  # integral term
+state err2[1]    = 0;                  # running mean square tracking error
+
+loop {
+  # the drift: a ramp whose slope differs per channel, plus a slow wobble
+  phi += 0.002 * (i + 1) + 0.01 * sin(2 * pi * 3 * t + i);
+  let d = phi - est;
+  m = sample probe(d) shots SHOTS;
+  let e = 2 * m - 1;
+  integ += ki * e;
+  est += kp * e + integ;
+  err2 = 0.99 * err2 + 0.01 * mean((phi - est) * (phi - est));
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample probe = 50*us + 20*us * shots;
+  cost op = 1*ns;
+  margin = 50*us;
+}
+budget tick <= 1*ms;
+
+record phi, est, err2;

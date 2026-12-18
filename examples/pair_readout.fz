@@ -1,0 +1,58 @@
+# pair_readout.fz - readout expressions over the shot bits.
+#
+# 'm' is the usual per-bit mean. 'zz' reads a relation between neighbouring
+# bits of the same shot: the mean of (1 - 2 b[i]) * (1 - 2 b[i+1]), which is
+# +1 when the two bits agree and -1 when they differ. Statistics like this
+# need the joint outcome of a shot; per-bit means cannot provide them.
+# Both readouts are computed from the same shots: one job per tick, not two.
+# Placeholder numbers only.
+model pair_readout;
+
+const NQ = 6;
+dt = 1*ms;
+const tau = 10*ms;
+
+neurons G[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+
+circuit qc on qpu {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  input array[float[64], NQ] phi;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+  for int i in [0:NQ-1] { ry(phi[i]) q[i]; }      # rotation after the entangling layer
+  c = measure q;
+}
+
+state th[NQ] = pi / 2;
+state ph[NQ] = 0.3;
+
+loop {
+  sample qc(th, ph) shots 8 {
+    m = b[i];
+    zz[NQ] = (1 - 2*b[i]) * (1 - 2*b[(i + 1) % NQ]);
+  }
+  G.I = 2 * m + 0.5 * (1 - zz);
+  step;
+  th = pi * clip(G.v, 0, 1);
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample qc = 50*us + 30*us * shots;
+  cost op = 1*ns;
+}
+budget tick <= 1*ms;
+
+record G.v, m, zz;

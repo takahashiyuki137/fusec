@@ -1,0 +1,55 @@
+$ sh tests/scan/check.sh
+scan examples: 30 files, 75 expected findings, 0 file(s) with a difference
+exit status 0
+
+$ ./fusec check examples/closed_loop.fz
+fusec 0.3.2  model 'closed_loop'  (examples/closed_loop.fz)
+dt = 0.001 s
+neurons  G1         n=9      v:exponential_euler refractory=2 steps
+neurons  G2         n=9      v:exponential_euler
+neurons  G3         n=9      v:exponential_euler
+neurons  G4         n=9      v:exponential_euler
+synapses S12        G1 -> G2, 81 synapses, event-driven variables
+synapses S23        G2 -> G3, 9 synapses
+synapses S34        G3 -> G4, 9 synapses
+circuit  qc         9 qubits, 9 clbits, 9 inputs
+         18 operations after peephole optimisation (18 as written): 9 single-qubit, 9 two-qubit; depth 10
+         parameter slots: 9; structure frozen; per-tick update touches rotation angles only
+         translation validation: passed (source and final circuits agree up to global phase)
+fusion IR 48 buffers (state 3704 bytes, tables 241496 bytes, scratch 104 bytes), 36 blocks, 8 tasks per tick
+loop     7 statements, static worst-case host work 5154 abstract operations per tick
+schedule of one tick (home site 'host', latency model from the source file)
+  #     start [us]     end [us]  task
+  0          0.000        0.040  submit qc (3 shots)   [qpu: 5.040 .. 415.040, result at home 420.040]   (runs earlier than in the source)
+  1         25.000       25.012  recv feat   [data arrives 25.000]
+  2        420.040      420.179  collect qc -> m
+  3        420.179      420.233  G1.I = ...
+  4        420.233      424.958  step
+  5        424.958      425.102  th = ...
+  6        425.102      425.120  mask = ...
+  7        425.120      425.142  send mask   [arrives at gpu 450.142]
+  host compute 5.154 us (op cost 1 ns x static worst-case operation counts), host idle 419.988 us
+  tick latency 450.142 us + margin 50.000 us  vs budget 1000.000 us : OK (slack 499.858 us)
+  deadline mask: arrives 450.142 us vs 900.000 us : OK
+exit status 0
+
+$ ./fusec scan --lang en tests/scan/sweep.py
+tests/scan/sweep.py:16: R2 [definite] preparation repeated in every iteration
+    `transpile(...)` in the for loop at line 15; its arguments are the same every time
+    why: the work does not belong to the iteration, but its time is charged to every step and is easily mistaken for execution time
+    do:  do it once before the loop and reuse the object; change only parameter values inside the loop
+tests/scan/sweep.py:17: R1 [definite] one execution per iteration, and the iterations do not depend on each other's results
+    `sim.run(...)` is executed by the for loop at line 15
+    why: every iteration pays the fixed cost of a submission (binding, serialisation, queueing, result conversion); with N iterations that cost is paid N times for work that could travel together
+    do:  submit the whole sweep as one job (a list of circuits or parameter sets), then post-process
+scan: 1 file(s), 21 lines: 2 definite, 0 to check, 0 note(s)
+exit status 2
+
+$ ./fusec scan --lang en tests/scan/closed_loop.py
+tests/scan/closed_loop.py:15: R1F [note] one execution per iteration, and it depends on results of earlier iterations (closed loop)
+    `sim.run(...)` is executed by the for loop at line 14: its arguments depend on results of earlier repetitions
+    why: this round trip cannot be batched away; its fixed cost per step, not the circuit, sets the step time. A conclusion about the step time has to include it
+    do:  measure one full iteration (see the M rules); reduce what each trip carries or move the classical step next to the execution
+scan: 1 file(s), 19 lines: 0 definite, 0 to check, 1 note(s)
+exit status 0
+

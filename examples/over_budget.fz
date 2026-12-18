@@ -1,0 +1,44 @@
+# over_budget.fz - the same loop as minimal.fz with a latency model that does
+# not fit the budget. 'fusec check' reports it and exits with status 2;
+# 'fusec emit/build' refuse to generate code. Placeholder numbers only.
+model over_budget;
+
+const NQ = 4;
+dt = 1*ms;
+const tau = 10*ms;
+
+neurons G[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+
+circuit qc on qpu {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { rx(theta[i]) q[i]; }
+  c = measure q;
+}
+
+state th[NQ] = pi / 2;
+
+loop {
+  m = sample qc(th) shots 1024;
+  G.I = 3 * m;
+  step;
+  th = pi * clip(G.v, 0, 1);
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample qc = 50*us + 120*us * shots;
+  cost op = 1*ns;
+}
+budget tick <= 1*ms;

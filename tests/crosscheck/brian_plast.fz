@@ -1,0 +1,175 @@
+# Third model for the Brian2 cross-check (tests/crosscheck/brian_check.py
+# --config plast builds the same network with the Brian2 API). Placeholder numbers only.
+#
+# Other neuron equations and other plasticity rules than brian_ref.fz:
+#  - P: leaky integrate-and-fire, driven by the loop, no method given (fusec
+#    chooses exponential_euler for an equation that is linear in its own
+#    variable; Brian2 is told exponential_euler), subtractive reset (-=).
+#  - Q: adaptive exponential integrate-and-fire (euler; exp term), reset with
+#    = += *=, refractory 5 ticks with (unless refractory) on v only, and
+#    lastspike inside an equation (a current that decays after each spike).
+#  - R: leaky integrate-and-fire with method linear (another name of exact), a
+#    threshold that uses lastspike, reset with /=, a (constant) parameter.
+#  - Spq (P -> Q): triplet STDP with four event-driven traces (the order of the
+#    statements matters), a synaptic subexpression, random connections decided
+#    at compile time, pre delay 13 ticks, post delay 6 ticks.
+#  - Spr (P -> R): short-term depression and facilitation: event-driven
+#    equations with a constant term (recovery towards 1 and towards U0); the
+#    time constant of x is long enough that fusec calls exp instead of using its
+#    decay table. one_to_one, pre delay 2 ticks.
+#  - Sqq (Q -> Q): all_to_all_noself, pre delay 4 ticks, writes to v of Q,
+#    which is ignored while the target is refractory.
+#
+# Units of Q: v in mV, currents in pA, conductances in nS, capacitance in pF.
+model bplast;
+dt = 0.1*ms;
+
+const NP = 6;
+const NQ = 4;
+const NR = 6;
+# input of P (the loop writes P.I every tick)
+const I_off = 1.6;
+const I_amp = 0.9;
+const I_freq = 0.031;
+# random connections P -> Q
+const conn_p = 0.6;
+const conn_seed = 7;
+
+const tau = 10*ms;
+const tau_r = 8*ms;
+const tauth = 4*ms;
+const C = 281;
+const gL = 30;
+const EL = -70.6;
+const VT = -50.4;
+const DT = 2;
+const tauw = 144*ms;
+const a_w = 4;
+const b_w = 80.5;
+const Vr = -70.6;
+const Vcut = -40.4;
+const Ie0 = 450;
+const taus = 5*ms;
+const Jmax = 300;
+const A_adp = 150;
+const tau_adp = 3*ms;
+# triplet STDP
+const tau_plus = 16.8*ms;
+const tau_minus = 33.7*ms;
+const tau_x = 101*ms;
+const tau_y = 125*ms;
+const A2p = 0.01;
+const A3p = 0.02;
+const A2m = 0.012;
+const A3m = 0.002;
+# short-term plasticity
+const U0 = 0.3;
+const tau_d = 200*ms;
+const tau_f = 50*ms;
+const J_stp = 1.2;
+
+neurons P[NP] {
+  equations {
+    dv/dt = (I - v)/tau : 1 (unless refractory)
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v -= 1 }
+  refractory: 0.95*ms;
+  init { v = 0.15*i }
+}
+
+neurons Q[NQ] {
+  equations {
+    dv/dt = (gL*(EL - v) + gL*DT*exp((v - VT)/DT) - wa + Isyn + Ie + Iadp)/(C*ms) : 1 (unless refractory)
+    dwa/dt = (a_w*(v - EL) - wa)/tauw : 1
+    dIsyn/dt = -Isyn/taus : 1
+    Iadp = A_adp*exp(-(t - lastspike)/tau_adp) : 1
+    Ie : 1 (constant)
+  }
+  threshold: v > Vcut;
+  reset {
+    v = Vr
+    wa += b_w
+    Isyn *= 0.5
+  }
+  refractory: 0.55*ms;
+  method: euler;
+  init {
+    v = EL + 2*i
+    Ie = Ie0 + 60*i
+  }
+}
+
+neurons R[NR] {
+  equations {
+    dv/dt = (I0 - v)/tau_r : 1
+    I0 : 1 (constant)
+  }
+  threshold: v > 1 + 0.6*exp(-(t - lastspike)/tauth);
+  reset { v /= 4 }
+  refractory: 0.2*ms;
+  method: linear;
+  init { I0 = 0.9 + 0.02*i }
+}
+
+synapses Spq (P -> Q) {
+  equations {
+    w : 1
+    dr1/dt = -r1/tau_plus : 1 (event-driven)
+    dr2/dt = -r2/tau_x : 1 (event-driven)
+    do1/dt = -o1/tau_minus : 1 (event-driven)
+    do2/dt = -o2/tau_y : 1 (event-driven)
+    Jw = Jmax*w : 1
+  }
+  connect: random(conn_p, conn_seed);
+  delay: 1.3*ms;
+  delay_post: 0.6*ms;
+  on_pre {
+    Isyn_post += Jw
+    w = clip(w - o1*(A2m + A3m*r2), 0, 1)
+    r1 += 1
+    r2 += 1
+  }
+  on_post {
+    w = clip(w + r1*(A2p + A3p*o2), 0, 1)
+    o1 += 1
+    o2 += 1
+  }
+  init { w = 0.5 + 0.05*j - 0.03*i }
+}
+
+synapses Spr (P -> R) {
+  equations {
+    dx/dt = (1 - x)/tau_d : 1 (event-driven)
+    du/dt = (U0 - u)/tau_f : 1 (event-driven)
+    r : 1
+  }
+  connect: one_to_one;
+  delay: 0.2*ms;
+  on_pre {
+    u += U0*(1 - u)
+    r = u*x
+    x -= r
+    v_post += J_stp*r
+  }
+  init {
+    x = 1
+    u = U0
+  }
+}
+
+synapses Sqq (Q -> Q) {
+  equations { g : 1 }
+  connect: all_to_all_noself;
+  delay: 0.4*ms;
+  on_pre { v_post -= g }
+  init { g = 1.5 + 0.25*i }
+}
+
+loop {
+  P.I = I_off + I_amp*sin(I_freq*k + 0.9*i);
+  step;
+}
+
+record P.v, P.spike, Q.v, Q.wa, Q.Isyn, Q.spike, R.v, R.spike, Spq.w, Spq.r1, Spq.r2, Spq.o1, Spq.o2, Spr.x, Spr.u, Spr.r;

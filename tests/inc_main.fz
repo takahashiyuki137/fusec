@@ -1,0 +1,19 @@
+# Model that takes its target and latency model from another file.
+model inc_main;
+dt = 1*ms;
+include "inc_site.fz";
+
+circuit qc on qpu {
+  qubit[3] q;
+  bit[3] c;
+  input array[float[64], 3] theta;
+  for int i in [0:2] { ry(theta[i]) q[i]; }
+  cx q[0], q[1];
+  cx q[1], q[2];
+  c = measure q;
+}
+state th[3] = 0.5 + 0.3 * i;
+loop {
+  m = sample qc(th) shots 2;
+  th = 0.5 * th + 0.5 * pi * m;
+}

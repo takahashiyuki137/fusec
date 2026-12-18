@@ -1,0 +1,110 @@
+# deep_layers.fz - the closed loop of closed_loop.fz with any number of layers.
+#
+# Change LAYERS (and NQ) and rebuild: the generate construct  for L in [a:b] { ... }
+# repeats declarations and loop statements at compile time, and  name@L  builds
+# the names (G@L is G2, G3, ...). Nothing is looked up at run time.
+#
+# Also shown: synaptic delays (delay:), a noise term (xi) and run-time rand().
+# Every number in this file is a placeholder.
+
+model deep_layers;
+
+const NQ     = 12;       # neurons per layer = qubits
+const LAYERS = 16;       # total number of layers (>= 3)
+const SHOTS  = 3;
+dt = 1*ms;
+
+const tau     = 10*ms;
+const v_th    = 1.0;
+const gain    = 6.0;
+const sigma   = 0.05;
+const taupre  = 20*ms;
+const taupost = 20*ms;
+const wmax    = 1.0;
+const Apre    = 0.01;
+const Apost   = -0.0105;
+
+neurons G1[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau + sigma * sqrt(2 / tau) * xi : 1 (unless refractory)
+    I : 1
+  }
+  threshold: v > v_th;
+  reset { v = 0 }
+  refractory: 2*ms;
+  method: euler;
+}
+
+for L in [2:LAYERS] {
+  neurons G@L[NQ] {
+    equations { dv/dt = -v / tau : 1 }
+    threshold: v > v_th;
+    reset { v = 0 }
+  }
+}
+
+# layer 1 -> 2: plastic (STDP), all to all
+synapses S1 (G1 -> G2) {
+  equations {
+    w : 1
+    dapre/dt  = -apre / taupre   : 1 (event-driven)
+    dapost/dt = -apost / taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    v_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.2 + 0.1 * rand() }
+}
+
+# layer L -> L+1: fixed, one to one, with a conduction delay of one step
+for L in [2:LAYERS-1] {
+  synapses S@L (G@L -> G@(L+1)) {
+    equations { w : 1 }
+    connect: one_to_one;
+    on_pre { v_post += w }
+    delay: 1*ms;
+    init { w = 1.2 }
+  }
+}
+
+circuit qc on qpu {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+  c = measure q;
+}
+
+state th[NQ]  = pi / 2;
+state acc[NQ] = 0;
+
+loop {
+  m = sample qc(th) shots SHOTS;
+  G1.I = gain * m + 0.05 * rand();
+  step;
+  acc = 0;
+  for L in [2:LAYERS] { acc += G@L.v; }
+  th = pi * clip(0.5 + 0.5 * acc / (LAYERS - 1), 0, 1);
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample qc = 50*us + 120*us * shots;
+  cost op = 1*ns;
+  margin = 50*us;
+}
+budget tick <= 1*ms;
+
+# '@' is only read inside a generate block; one pass is enough to name the last layer
+for L in [LAYERS:LAYERS] { record m, th, G2.v, G@L.v; }

@@ -1,0 +1,37 @@
+# Dynamic-circuit test: teleportation with classical feed-forward inside the shot,
+# followed by reset and reuse of a qubit. Expected, for input a:
+#   c0, c1 uniform and independent; P(c2 = 1) = sin^2(a/2); c3 is always 0;
+#   c4 = c2 (the reset qubit is re-prepared from the teleported one).
+model dyn;
+dt = 1*ms;
+
+circuit tp {
+  qubit[3] q;
+  bit[5] c;
+  input float[64] a;
+  ry(a) q[0];
+  h q[1];
+  cx q[1], q[2];
+  cx q[0], q[1];
+  h q[0];
+  c[0] = measure q[0];
+  c[1] = measure q[1];
+  if (c[1] == 1) { x q[2]; }
+  if (c[0]) { z q[2]; }
+  c[2] = measure q[2];
+  reset q[0];
+  c[3] = measure q[0];
+  if (c[2]) x q[0]; else id q[0];
+  c[4] = measure q[0];
+}
+
+state ang[1] = 1.1;
+
+loop {
+  sample tp(ang) shots 100000 {
+    m = b[i];
+    same24[1] = (b[2] == b[4]);
+    c01[1] = b[0] * b[1];
+  }
+}
+record m, same24, c01;

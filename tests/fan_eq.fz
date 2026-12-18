@@ -1,0 +1,18 @@
+# Output ports only: with the same seed the fan-out transport must send exactly
+# the bytes the loopback transport folds into its checksum.
+model fan_eq;
+dt = 1*ms;
+const NV = 64;
+
+state v[NV] = 0.25 * i;
+
+port out data[NV] to other;
+port out flags[NV] : bit to other;
+
+loop {
+  v = 0.5 * v + sin(0.001 * k + i);
+  data = v;
+  flags = v > 0;
+  send data;
+  send flags;
+}

@@ -1,0 +1,31 @@
+sh tools/audit.sh
+A. names of providers, devices and facilities (whole tree, documents included)
+  PASS  no provider, device or facility name in 156 files
+B. device-shaped concepts (code, examples and tests)
+  PASS  no gate-basis, coupling, placement, pulse, frame, calibration or active-reset code
+  PASS  the word 'layout' is only used for memory and file layouts, never for qubits
+  PASS  no physical-qubit syntax in models, circuits or generated text
+C. network and cryptography (compiler and runtime sources)
+  PASS  no socket, URL or cryptographic code in src/, runtime/ and bridges/
+D. the compiler refuses device-level input
+  PASS  rejected: a gate on a physical qubit ($0)
+  PASS  rejected: a calibration definition (defcal)
+  PASS  rejected: a calibration block (cal)
+  PASS  rejected: a timing instruction (delay)
+  PASS  rejected: a timing box (box)
+  PASS  rejected: a frame declaration
+  PASS  rejected: a stretch declaration
+  PASS  rejected: a target block (gate basis / connectivity)
+  PASS  rejected: the old lowering switch (--no-lower)
+E. what generated code depends on
+  PASS  9 example models: the generated code needs only the port functions (no C library, no math library, no backend-specific symbol)
+  PASS  circuits in the IR use only the logical operation kinds of fz_abi.h
+F. file manifest
+  PASS  all 159 files are unchanged since packaging
+  PASS  no file outside the manifest
+G. fusec scan (reads Python text; runs nothing, writes nothing)
+  PASS  the scanner source has no call that starts a program, loads code or changes a file; files are opened for reading only
+  PASS  4 example files call the public preparation function, each against the local simulator only
+  PASS  a scanned file is read, not executed (its side effects did not happen)
+
+audit: 21 passed, 0 failed

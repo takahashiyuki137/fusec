@@ -1,0 +1,116 @@
+# gen_equiv.fz - examples/closed_loop.fz written with the generate construct (for / @).
+# The recorded traces of the two models must be identical (tests/run_tests.sh compares them).
+#
+# Every number in this file is a placeholder. Nothing here describes a real
+# device, a real network or a measured latency.
+#
+#   per tick:  features in -> sample circuit -> drive layer 1 -> step network
+#              -> next angles from layers 2..4 -> mask out
+
+model gen_equiv;
+
+const NQ    = 9;        # neurons per layer = qubits
+const SHOTS = 3;
+dt = 1*ms;
+
+const tau     = 10*ms;
+const v_th    = 1.0;
+const gain    = 6.0;
+const taupre  = 20*ms;
+const taupost = 20*ms;
+const wmax    = 1.0;
+const Apre    = 0.01;
+const Apost   = -0.0105;
+
+# ---- neurons: Brian2 equation syntax ----
+neurons G1[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1 (unless refractory)
+    I : 1
+  }
+  threshold: v > v_th;
+  reset { v = 0 }
+  refractory: 2*ms;
+  method: exponential_euler;
+}
+for L in [2:4] {
+  neurons G@L[NQ] {
+    equations { dv/dt = -v / tau : 1 }
+    threshold: v > v_th;
+    reset { v = 0 }
+  }
+}
+
+# ---- synapses: plastic (STDP) from layer 1 to 2, fixed afterwards ----
+synapses S12 (G1 -> G2) {
+  equations {
+    w : 1
+    dapre/dt  = -apre / taupre   : 1 (event-driven)
+    dapost/dt = -apost / taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    v_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.2 + 0.1 * rand() }
+}
+for L in [2:3] {
+  synapses S@L@(L+1) (G@L -> G@(L+1)) {
+    equations { w : 1 }
+    connect: one_to_one;
+    on_pre { v_post += w }
+    init { w = 1.2 }
+  }
+}
+
+# ---- circuit: OpenQASM 3 subset ----
+circuit qc on qpu {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+  c = measure q;
+}
+
+state th[NQ] = pi / 2;
+state acc[NQ] = 0;
+
+port in  feat[4] from gpu;
+port out mask[NQ] : bit to gpu;
+
+# ---- the hybrid loop: one pass per tick ----
+loop {
+  recv feat;
+  m = sample qc(th) shots SHOTS;
+  G1.I = gain * m + 0.2 * feat[i % 4];
+  step;
+  acc = 0;
+  for L in [2:4] { acc += G@L.v; }
+  th = pi * clip(0.5 + 0.5 * acc / (4 - 1), 0, 1);
+  mask = G4.spike;
+  send mask;
+}
+
+# ---- dummy latency model and the budget it is checked against ----
+latency {
+  site host, qpu, gpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  link gpu -> host = 25*us;
+  link host -> gpu = 25*us;
+  cost sample qc = 50*us + 120*us * shots;
+  cost op = 1*ns;
+  margin = 50*us;
+}
+budget tick <= 1*ms;
+deadline mask <= 900*us;
+
+record G1.v, G4.v, m, th;

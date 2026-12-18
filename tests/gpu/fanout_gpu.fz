@@ -1,0 +1,29 @@
+# Fan-out model for the GPU reader test (tests/gpu/fanout_gpu_check.py).
+# Output ports only, so that with the same seed the fan-out transport must
+# send exactly the bytes the loopback transport folds into its checksum.
+#
+# 'ramp' carries ramp[i] = 1024 k + i. Every element is a known function of
+# the tick number k, so a reader can tell a consistent copy from a torn one,
+# can tie the copy to the block's tick counter, and can check a computation
+# on the copy exactly (these are integers below 2^53, exact in f64).
+# 'wave' and 'sign' carry an evolving state, so that the state and ports
+# checksums depend on every tick.
+model fanout_gpu;
+dt = 1*ms;
+const NV = 256;
+
+state v[NV] = 0.25 * i;
+
+port out ramp[NV] to other;
+port out wave[NV] to other;
+port out sign[NV] : bit to other;
+
+loop {
+  v = 0.5 * v + sin(0.001 * k + i);
+  ramp = 1024 * k + i;
+  wave = v;
+  sign = v > 0;
+  send ramp;
+  send wave;
+  send sign;
+}

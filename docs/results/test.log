@@ -1,0 +1,134 @@
+sh tests/run_tests.sh
+1. analysis of the examples
+  ok    check closed_loop
+  ok    check minimal
+  ok    check pair_readout
+  ok    check two_sites
+  ok    check deep_layers
+  ok    check vqe_spsa
+  ok    check phase_lock
+  ok    check syndrome_feedback
+  ok    check scale80
+  ok    over_budget is reported with exit status 2
+  ok    no code is generated for an over-budget model
+  ok    static circuit: optimised circuit proved equal to the source circuit
+  ok    dynamic circuit: optimised circuit proved to give the same outcome distribution
+  ok    two_sites: remote waits overlap (tick 310.343 us < 550 us serial)
+  ok    include: latency model taken from a separate file
+  ok    ir: a file without a loop block lists its constants and circuits (0.3.0 crashed here)
+2. diagnostics for invalid models
+  ok    49 invalid models are rejected with the expected message
+3. generated programs: build, determinism, hot-loop guard
+  ok    closed_loop: same seed, same state (f5d89b8534ac1605); another seed, another trajectory
+  ok    closed_loop: loop completes under the guard: no system call, same state
+  ok    minimal: same seed, same state (7573904b3bf0ad0b); another seed, another trajectory
+  ok    minimal: loop completes under the guard: no system call, same state
+  ok    pair_readout: same seed, same state (5d4851d15b193b2d); another seed, another trajectory
+  ok    pair_readout: loop completes under the guard: no system call, same state
+  ok    two_sites: same seed, same state (8491de43b8f76801); another seed, another trajectory
+  ok    two_sites: loop completes under the guard: no system call, same state
+  ok    deep_layers: same seed, same state (a70fca36471b8fa0); another seed, another trajectory
+  ok    deep_layers: loop completes under the guard: no system call, same state
+  ok    vqe_spsa: same seed, same state (669b07b9d8d3fa85); another seed, another trajectory
+  ok    vqe_spsa: loop completes under the guard: no system call, same state
+  ok    phase_lock: same seed, same state (58be11f8885377d3); another seed, another trajectory
+  ok    phase_lock: loop completes under the guard: no system call, same state
+  ok    syndrome_feedback: same seed, same state (0ada9815903a21a2); another seed, another trajectory
+  ok    syndrome_feedback: loop completes under the guard: no system call, same state
+4. the guard catches a system call in the loop
+  ok    a backend that calls the kernel runs unguarded (exit 0) and is killed under the guard (exit 5)
+  skip  strace check (strace not usable here)
+5. portable math: the same bits on every compiler and machine
+  ok    portable_cc: 8 models reproduce the reference state bit for bit
+  skip  second compiler (clang not found)
+  ok    portable_O3_native: 8 models reproduce the reference state bit for bit
+  skip  AArch64 build under emulation (aarch64-linux-gnu-gcc and qemu-aarch64 not found)
+  ok    portable math against the C library: largest difference from the C library in units in the last place, 200000 inputs: exp 1 expm1 2 log 1 log10 2 sin 2 cos 2 tan 4 sinh 3 cosh 2 tanh 3 pow 101
+  ok    math check: OK (20000 inputs x 11 functions: C and Python implementations agree bit for bit)
+  ok    same bits: OK (cc-O3-native, cc-O3-native-ftz and Python (22000 results) compared with cc-O2 and cc-O2-ftz on 11 functions; no compared result differs
+  ok    accuracy: OK (11 functions x 20000 inputs within the limits outside the known deviations; 28 special inputs differ from C99 Annex F; Python version identical)
+6. reference backends: sampling statistics
+  ok    state-vector backend: per-bit means and pair readout match the exact probabilities (200000 shots)
+  ok    the test circuit has pair correlations that independent bits cannot reproduce (4 of 5 pairs)
+  ok    marginal sampling: means kept, pair correlations removed (as documented)
+  ok    matrix-product-state backend: the same means and pair readout, nothing discarded
+  ok    mps vs state vector: 300 circuits, 68296 outcome probabilities, largest difference 5.61e-15
+  ok    generic noise options of the state-vector backend match their closed forms
+7. dynamic circuits (mid-circuit measurement, reset, conditioned operations)
+  ok    sim backend: teleportation with feed-forward, reset and reuse gives the analytic statistics (100000 shots)
+  ok    mps backend: teleportation with feed-forward, reset and reuse gives the analytic statistics (100000 shots)
+  ok    repetition-code decoder: exact logical error probability equals the analytic value (0.0382993640)
+8. fusion IR: independent executor against the compiled program
+  ok    closed_loop: 200 submits and the final state identical
+  ok    minimal: 200 submits and the final state identical
+  ok    pair_readout: 200 submits and the final state identical
+  ok    two_sites: 400 submits and the final state identical
+  ok    deep_layers: 200 submits and the final state identical
+  ok    vqe_spsa: 800 submits and the final state identical
+  ok    phase_lock: 200 submits and the final state identical
+  ok    syndrome_feedback: 200 submits and the final state identical
+  ok    noise term and run-time random numbers: executor and program identical
+  ok    portable math: the Python transliteration reproduces the C program
+9. record and replay
+  ok    replay of a recorded run: same state (f5d89b8534ac1605), every slot value identical, no quantum side
+  ok    hand-written record: 40 ticks x 16 shots of 4 bits supplied from outside; readout equals the supplied data in 40 of 40 ticks
+10. library mode: the host owns the loop and the quantum side
+  ok    closed_loop: shared library driven from Python: 200 ticks, 200 sample results supplied, 0 slot mismatches, checksum c81d32a02a37ac9f (stand-alone program c81d32a02a37ac9f)
+  ok    vqe_spsa: shared library driven from Python: 200 ticks, 800 sample results supplied, 0 slot mismatches, checksum 57bc29919516941d (stand-alone program 57bc29919516941d)
+  ok    syndrome_feedback: shared library driven from Python: 200 ticks, 200 sample results supplied, 0 slot mismatches, checksum 95aa661bcb219987 (stand-alone program 95aa661bcb219987)
+  skip  wasm32 target (needs clang, wasm-ld and python3 with wasmtime)
+11. ports that cannot delay the tick (fan-out over shared memory)
+  ok    same state and same bytes sent as with the loopback transport; send and recv made no system call
+  ok    three concurrent readers: 18787212 reads, no inconsistent copy, writer state unchanged
+  ok    input port: 4453 fresh values taken from a concurrent writer without waiting (4453 fresh, 1195511 stale, 36 busy)
+12. remote site in another process (shared-memory mailboxes)
+  ok    two-process run reproduces the in-process state (f5d89b8534ac1605), client loop free of system calls
+13. language: generate construct, delays, noise term
+  ok    a model written with for / @ gives exactly the trace of the hand-written model
+  ok    noise term: variance and correlation of the discrete scheme; rand / randn moments (8 checks)
+  ok    vqe_spsa: energy estimate over the last 200 ticks -4.926 (start about -4.4, exact ground state -5.226); optimiser descended
+  ok    phase_lock: rms tracking error 0.134 rad while the phase moved by 48.0 rad; locked
+  ok    syndrome_feedback: residual over-rotation 0.99 rad -> 0.013 rad, logical error rate 0.0001 (uncompensated, analytic: 0.0383); compensation learned
+14. wide circuits and other backends
+  ok    80 qubits x 4 layers with the matrix-product-state backend, nothing discarded: [us]   min 36.094  p50 70.977  p99 1380.911  p99.9 2212.705  max 2425.846  mean 185.773
+  ok    closed_loop with the null backend: [us]   min 0.320  p50 0.540  p99 2.599  p99.9 566.838  max 1639.054  mean 2.608
+  ok    export of a dynamic circuit as OpenQASM 3 and as a CUDA-Q kernel
+15. boundary audit
+  ok    audit: 21 passed, 0 failed
+16. cross-checks against Brian2, Qiskit and CUDA-Q (optional)
+  skip  brian2 cross-check (python3 with brian2 not found)
+  skip  qiskit cross-check (python3 with qiskit not found)
+  skip  qiskit bridge (python3 with qiskit and qiskit-aer not found)
+  skip  cudaq cross-check (python3 with cudaq not found)
+17. scan: reading existing Python for round trips, transfers and timing gaps
+  ok    scan examples: 30 files, 75 expected findings, 0 file(s) with a difference
+  ok    exit status: 0 clean, 2 findings to check, 0 notes only, 1 unreadable file
+  ok    a directory is read file by file (30 files, 75 findings)
+  ok    the Japanese report has the same 75 findings; --level definite keeps 29 of them
+  ok    --json is valid JSON with the same 75 findings
+  ok    a scanned file is not executed (its side effects did not happen; its loop was still reported)
+  ok    binary input is refused with exit status 1, an empty file is accepted
+  FAIL  scan system calls (network 0, write opens 0, exec/fork 0, modifications 0)
+  skip  running the scan examples (python3 with qiskit and qiskit-aer not found)
+18. regression items for the defects fixed in 0.3.2
+  ok    fanout: a port file left with odd sequence counters (killed writer) is evened when the writer reopens it
+  ok    if: measuring into the condition bit inside the body is rejected, naming the bit
+  ok    if: measuring into the condition bit inside the else is rejected, naming the bit
+  ok    regress032: qasm3 export writes conditions as if (c[k]) / if (!c[k])
+  ok    regress032: cudaq export refuses circuit name lambda
+  ok    regress032: cudaq export refuses circuit name ry
+  ok    regress032 math: C log10(10) == 1 bit-exact (FZM_INV_LN10)
+  ok    regress032 math: C sin/tan/sinh/tanh/expm1(-0) == -0
+  ok    regress032 math: C pow(1, NaN), pow(-1, +-inf), pow(x<0, +-inf) per Annex F
+  ok    regress032 math: Python twin log10(10) == 1 bit-exact (INV_LN10)
+  ok    regress032 math: Python twin sin/tan/sinh/tanh/expm1(-0) == -0
+  ok    regress032 math: Python twin pow(1, NaN), pow(-1, +-inf), pow(x<0, +-inf) per Annex F
+  ok    regress032 scan F7 parenthesized decorator @(cudaq.kernel)
+  ok    regress032 scan F4 template string prefix t with quotes in a field
+  ok    regress032 scan F4 template string prefix rt with quotes in a field
+  ok    regress032 scan F4 template string prefix Tr with quotes in a field
+  ok    winpath: include from a model in a subdirectory resolves against its directory
+  ok    winpath: backslash stays an ordinary filename character on Linux
+
+passed 102, failed 1, skipped 9
+make: *** [Makefile:15: test] Error 1

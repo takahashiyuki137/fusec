@@ -1,0 +1,27 @@
+# Sampling statistics test: an entangled circuit sampled with many shots in a
+# single tick. tests/run_tests.sh compares the measured means with the exact
+# probabilities from 'fusec probs'.
+model stats;
+dt = 1*ms;
+const NQ = 5;
+
+circuit qc on dev {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+  for int i in [0:NQ-1] { rx(0.3 * theta[i] + 0.1) q[i]; }
+  c = measure q;
+}
+
+state th[NQ] = 0.4 + 0.5 * i;
+
+loop {
+  sample qc(th) shots 200000 {
+    m = b[i];
+    eq[NQ] = b[i] == b[(i + 1) % NQ];
+  }
+}
+
+record m, eq;

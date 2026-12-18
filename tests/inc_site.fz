@@ -1,0 +1,9 @@
+# Site description kept in its own file (see docs/BOUNDARY.md). Placeholder numbers.
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 7*us;
+  link qpu -> host = 7*us;
+  cost sample qc = 100*us;
+}
+budget tick <= 500*us;

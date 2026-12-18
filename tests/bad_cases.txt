@@ -1,0 +1,275 @@
+=== unknown_identifier
+# expect: unknown identifier 'gleak'
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -gleak*v : 1 } }
+loop { step; }
+=== not_linear
+# expect: is not linear in v
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v*v : 1 } method: exponential_euler; }
+loop { step; }
+=== exact_coupled
+# expect: only implemented for uncoupled linear equations
+model tc; dt = 1*ms;
+neurons G[2] { equations {
+  dv/dt = (g - v)/(10*ms) : 1
+  dg/dt = -g/(5*ms) : 1
+} method: exact; }
+loop { step; }
+=== index_out_of_range
+# expect: out of range for i = 3
+model tc; dt = 1*ms;
+state a[4] = 0;
+state c[4] = 0;
+loop { a = c[i + 1]; }
+=== length_mismatch
+# expect: length mismatch
+model tc; dt = 1*ms;
+state a[4] = 0;
+state c[3] = 0;
+loop { a = c * 2; }
+=== non_affine_angle
+# expect: must be affine in the circuit inputs
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; input float[64] x; ry(x*x) r[0]; c = measure r; }
+state th[1] = 0;
+loop { m = sample q(th) shots 1; }
+=== unknown_circuit
+# expect: unknown circuit 'nope'
+model tc; dt = 1*ms;
+loop { m = sample nope() shots 1; }
+=== wrong_arg_count
+# expect: takes 2 parameter values but 3 were given
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; input array[float[64], 2] x; ry(x[0]) r[0]; rz(x[1]) r[0]; c = measure r; }
+state th[3] = 0;
+loop { m = sample q(th) shots 1; }
+=== deadline_missed
+# expect-exit: 2
+model tc; dt = 1*ms;
+state a[2] = 0;
+port out o[2] to far;
+loop { o = a; send o; }
+latency { site host, far; home host; link host -> far = 300*us; link far -> host = 300*us; }
+deadline o <= 100*us;
+=== missing_link
+# expect: latency model has no link host -> far
+model tc; dt = 1*ms;
+state a[2] = 0;
+port out o[2] to far;
+loop { o = a; send o; }
+latency { site host, far; home host; link far -> host = 3*us; }
+=== assign_spike
+# expect: 'G.spike' cannot be assigned
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+loop { G.spike = 1; step; }
+=== unknown_gate
+# expect: gate 'ccx' is not supported
+model tc; dt = 1*ms;
+circuit q { qubit[3] r; bit[3] c; ccx r[0], r[1], r[2]; c = measure r; }
+loop { m = sample q() shots 1; }
+=== port_direction
+# expect: port 'o' is an output port
+model tc; dt = 1*ms;
+port out o[2] to far;
+loop { recv o; }
+=== duplicate_group
+# expect: neuron group 'G' is defined twice
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) : 1 } }
+neurons G[2] { equations { dv/dt = -v/(10*ms) : 1 } }
+loop { step; }
+=== reserved_name
+# expect: 'k' is reserved
+model tc; dt = 1*ms;
+state k[2] = 0;
+loop { k = 1; }
+=== missing_dt
+# expect: 'dt = ...;' is required
+model tc;
+state a[2] = 0;
+loop { a = 1; }
+=== unterminated
+# expect: unterminated loop block
+model tc; dt = 1*ms;
+state a[2] = 0;
+loop { a = 1;
+=== no_connect
+# expect: missing 'connect:' rule
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+synapses S (G -> G) { equations { w : 1 } on_pre { v_post += w } }
+loop { step; }
+=== one_to_one_sizes
+# expect: one_to_one needs groups of equal size
+model tc; dt = 1*ms;
+neurons A[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+neurons B[3] { equations { dv/dt = -v/(10*ms) : 1 } }
+synapses S (A -> B) { equations { w : 1 } connect: one_to_one; on_pre { v_post += w } }
+loop { step; }
+=== reduction_in_readout
+# expect: sum() is not available here
+model tc; dt = 1*ms;
+circuit q { qubit[2] r; bit[2] c; h r; c = measure r; }
+loop { m = sample q() shots 4 readout sum(b); }
+=== readout_index
+# expect: index of 'b' is out of range
+model tc; dt = 1*ms;
+circuit q { qubit[2] r; bit[2] c; h r; c = measure r; }
+loop { m = sample q() shots 4 readout[2] b[i + 1]; }
+=== subexpression_cycle
+# expect: refers to itself
+model tc; dt = 1*ms;
+neurons G[2] { equations {
+  dv/dt = -x/(10*ms) : 1
+  x = y + 1 : 1
+  y = x * 2 : 1
+} }
+loop { step; }
+=== synapses_without_groups
+# expect: are stepped without both of their groups
+model tc; dt = 1*ms;
+neurons A[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+neurons B[2] { equations { dv/dt = -v/(10*ms) : 1 } }
+synapses S (A -> B) { equations { w : 1 } connect: one_to_one; on_pre { v_post += w } }
+loop { step A, S; }
+=== shots_not_constant
+# expect: shots must be a compile-time constant
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; h r[0]; c = measure r; }
+state n = 3;
+loop { m = sample q() shots n; }
+=== clock_driven_synapse
+# expect: must be (event-driven)
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+synapses S (G -> G) { equations { dx/dt = -x/(5*ms) : 1 } connect: all_to_all; on_pre { v_post += x } }
+loop { step; }
+=== let_length
+# expect: cannot infer the length of 'x'
+model tc; dt = 1*ms;
+state a[4] = 0;
+loop { let x = a[(i + 1) % 4]; }
+=== two_loops
+# expect: only one loop block is allowed
+model tc; dt = 1*ms;
+state a[2] = 0;
+loop { a = 1; }
+loop { a = 2; }
+=== target_block
+# expect: 'target' blocks were removed
+model tc; dt = 1*ms;
+target dev { basis: rz, sx, cx; coupling: line; }
+circuit q on dev { qubit[3] r; bit[3] c; cx r[0], r[2]; c = measure r; }
+loop { m = sample q() shots 1; }
+=== physical_qubit
+# expect: physical qubits ($0) are not accepted
+model tc; dt = 1*ms;
+circuit q { bit[1] c; x $0; c[0] = measure $0; }
+loop { m = sample q() shots 1; }
+=== calibration_block
+# expect: OpenQASM 'defcal' is outside the supported subset
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; defcal x r { } c = measure r; }
+loop { m = sample q() shots 1; }
+=== timing_instruction
+# expect: OpenQASM 'delay' is outside the supported subset
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; delay[100] r[0]; c = measure r; }
+loop { m = sample q() shots 1; }
+=== unsupported_openqasm
+# expect: OpenQASM 'while' is outside the supported subset
+model tc; dt = 1*ms;
+circuit q { qubit[1] r; bit[1] c; c = measure r; while (c[0] == 1) { x r[0]; } }
+loop { m = sample q() shots 1; }
+=== nested_if
+# expect: nested 'if' is not supported
+model tc; dt = 1*ms;
+circuit q { qubit[2] r; bit[2] c; c = measure r; if (c[0]) { if (c[1]) { x r[0]; } } }
+loop { m = sample q() shots 1; }
+=== if_on_register
+# expect: the condition of 'if' must be a single classical bit
+model tc; dt = 1*ms;
+circuit q { qubit[2] r; bit[2] c; c = measure r; if (c == 1) { x r[0]; } }
+loop { m = sample q() shots 1; }
+=== bad_character
+# expect: unexpected character '`'
+model tc; dt = 1*ms;
+state a[2] = 0;
+loop { a = 1 ` 2; }
+=== at_outside_for
+# expect: expected ';' but found '@'
+model tc; dt = 1*ms;
+state a[2] = 0;
+loop { a = 1 @ 2; }
+=== at_negative
+# expect: the value after '@' must not be negative
+model tc; dt = 1*ms;
+state a[2] = 0;
+for L in [0:2] { state b@(L-5)[2] = 0; }
+loop { a = 1; }
+=== at_not_a_number
+# expect: '@' must be followed by an integer or a parenthesised constant expression
+model tc; dt = 1*ms;
+state a[2] = 0;
+for L in [0:2] { state b@x[2] = 0; }
+loop { a = 1; }
+=== for_zero_step
+# expect: loop step must not be zero
+model tc; dt = 1*ms;
+state a[2] = 0;
+for L in [0:0:3] { state b@L[2] = 0; }
+loop { a = 1; }
+=== for_too_long
+# expect: for loop has too many iterations
+model tc; dt = 1*ms;
+state a[2] = 0;
+for L in [0:2000000] { state b@L[2] = 0; }
+loop { a = 1; }
+=== for_unterminated
+# expect: unterminated for block
+model tc; dt = 1*ms;
+state a[2] = 0;
+for L in [0:2] { state b@L[2] = 0;
+loop { a = 1; }
+=== noise_multiplicative
+# expect: only additive noise is supported
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) + v*xi/sqrt(ms) : 1 } }
+loop { step; }
+=== noise_method
+# expect: only method 'euler' (Euler-Maruyama) integrates it
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) + 0.1*xi/sqrt(ms) : 1 } method: exact; }
+loop { step; }
+=== noise_squared
+# expect: must be linear in xi
+model tc; dt = 1*ms;
+neurons G[2] { equations { dv/dt = -v/(10*ms) + 0.1*xi*xi : 1 } }
+loop { step; }
+=== delay_negative
+# expect: a synaptic delay must not be negative
+model tc; dt = 1*ms;
+neurons A[2] { equations { dv/dt = -v/(10*ms) : 1 } threshold: v > 1; }
+synapses S (A -> A) { equations { w : 1 } connect: all_to_all; on_pre { v_post += w } delay: -1*ms; }
+loop { step; }
+=== randn_argument
+# expect: unknown function 'randn'
+model tc; dt = 1*ms;
+state a[2] = 0;
+loop { a = randn(3); }
+=== xi_outside_equations
+# expect: unknown identifier 'xi'
+model tc; dt = 1*ms;
+state a[2] = xi;
+loop { a = 1; }
+=== if_value
+# expect: a condition compares one classical bit with 0 or 1
+model tc; dt = 1*ms;
+circuit q { qubit[2] r; bit[2] c; c = measure r; if (c[0] == 3) { x r[0]; } }
+loop { m = sample q() shots 1; }
+=== empty_file_like
+# expect: nothing to generate
+# expect-cmd: emit
+model tc;

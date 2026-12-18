@@ -1,0 +1,35 @@
+# minimal.fz - the smallest closed loop: one layer, a product circuit, no entanglement.
+# Placeholder numbers only.
+model minimal;
+
+const NQ = 4;
+dt = 1*ms;
+const tau = 10*ms;
+
+neurons G[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+
+circuit qc {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { rx(theta[i]) q[i]; }
+  c = measure q;
+}
+
+state th[NQ] = pi / 2;
+
+loop {
+  m = sample qc(th) shots 16;
+  G.I = 3 * m;
+  step;
+  th = pi * clip(G.v, 0, 1);
+}
+
+record G.v, m, th;

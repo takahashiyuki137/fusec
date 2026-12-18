@@ -1,0 +1,151 @@
+# scale80.fz - a larger instance for timing the classical side:
+# 4 layers of 80 neurons, all-to-all plastic synapses between layers
+# (19200 synapses), an 80-qubit circuit. 80 qubits are far beyond the
+# state-vector reference backend, so build this one with --backend null.
+# Placeholder numbers only.
+model scale80;
+
+const NQ    = 80;
+const SHOTS = 3;
+dt = 1*ms;
+
+const tau     = 10*ms;
+const taupre  = 20*ms;
+const taupost = 20*ms;
+const wmax    = 0.2;
+const Apre    = 0.002;
+const Apost   = -0.0021;
+
+neurons G1[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1 (unless refractory)
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v = 0 }
+  refractory: 2*ms;
+}
+neurons G2[NQ] {
+  equations { dv/dt = -v / tau : 1 }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+neurons G3[NQ] {
+  equations { dv/dt = -v / tau : 1 }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+neurons G4[NQ] {
+  equations { dv/dt = -v / tau : 1 }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+
+synapses S12 (G1 -> G2) {
+  equations {
+    w : 1
+    dapre/dt  = -apre / taupre   : 1 (event-driven)
+    dapost/dt = -apost / taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    v_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.05 + 0.05 * rand() }
+}
+synapses S23 (G2 -> G3) {
+  equations {
+    w : 1
+    dapre/dt  = -apre / taupre   : 1 (event-driven)
+    dapost/dt = -apost / taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    v_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.05 + 0.05 * rand() }
+}
+synapses S34 (G3 -> G4) {
+  equations {
+    w : 1
+    dapre/dt  = -apre / taupre   : 1 (event-driven)
+    dapost/dt = -apost / taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    v_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.05 + 0.05 * rand() }
+}
+
+circuit qc on qpu {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  input array[float[64], NQ] phi;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+  for int i in [0:NQ-1] { ry(phi[i]) q[i]; }
+  c = measure q;
+}
+
+state th[NQ] = pi / 2;
+state ph[NQ] = 0.2;
+
+port in  feat[16] from gpu;
+port out mask[NQ] : bit to gpu;
+
+loop {
+  recv feat;
+  sample qc(th, ph) shots SHOTS {
+    m = b[i];
+    zz[NQ] = (1 - 2*b[i]) * (1 - 2*b[(i + 1) % NQ]);
+  }
+  G1.I = 4 * m + 0.5 * (1 - zz) + 0.2 * feat[i % 16];
+  step;
+  th = pi * clip(0.5 + 0.5 * (G2.v + G3.v + G4.v) / 3, 0, 1);
+  ph = 0.2 + 0.3 * G4.v[(i + 1) % NQ];
+  mask = G4.spike;
+  send mask;
+}
+
+latency {
+  site host, qpu, gpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  link gpu -> host = 25*us;
+  link host -> gpu = 25*us;
+  cost sample qc = 50*us + 120*us * shots;
+  # Host cost per abstract operation. With the generic placeholder of 1 ns the
+  # static worst case (every neuron spikes, all 19200 synapses run both
+  # pathways) does not fit the budget. Measure it on the machine that will run
+  # the loop:   ./scale80 --stress --ticks 20000 --cpu <n>
+  # and put the reported value here. 0.2 ns is above what the verification
+  # machine measured (see docs/VERIFICATION.md); it is not a property of any
+  # other machine.
+  cost op = 0.2*ns;
+  margin = 50*us;
+}
+budget tick <= 1*ms;
+deadline mask <= 900*us;
+
+record G4.v, m, zz;

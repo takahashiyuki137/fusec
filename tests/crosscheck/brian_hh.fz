@@ -1,0 +1,129 @@
+# Second model for the Brian2 cross-check (tests/crosscheck/brian_check.py
+# --config hh builds the same network with the Brian2 API). Placeholder numbers only.
+#
+# Conductance-based neurons of the Hodgkin-Huxley type, integrated with
+# exponential_euler: every equation is linear in its own variable, but the
+# coefficients depend on v (rates written with exprel and exp). The input is
+# a function of t inside the equations. Refractoriness only gates the
+# threshold (no variable is marked (unless refractory)), and there is no reset.
+# Connections: random (decided at compile time; delay 15 ticks), all_to_all
+# (8 and 0 ticks) and all_to_all_noself (3 ticks), all delays on the pre pathway.
+#
+# Units: v in mV, conductances in mS/cm2, currents in uA/cm2, capacitance in
+# uF/cm2; the rates are per ms, hence the division by ms.
+model bhh;
+dt = 0.1*ms;
+
+const NE = 8;
+const NI = 4;
+const Cm = 1;
+const gl = 0.05;
+const El = -60;
+const EK = -90;
+const ENa = 50;
+const gna = 100;
+const gkd = 30;
+const VT = -63;
+const Ee = 0;
+const Ei = -80;
+const taue = 5*ms;
+const taui = 10*ms;
+const we = 0.05;
+const wi = 0.1;
+# input: Ib + 0.15*i + Ia*sin(2*pi*fd*t + 0.7*i)
+const Ib_e = 6;
+const Ib_i = 4;
+const Ia = 3;
+const fd = 7*Hz;
+# random connections Ex -> Ex
+const conn_p = 0.4;
+const conn_seed = 3;
+
+neurons Ex[NE] {
+  equations {
+    dv/dt = (gl*(El - v) + ge*(Ee - v) + gi*(Ei - v) - gna*(m*m*m)*h*(v - ENa) - gkd*(n*n*n*n)*(v - EK) + Iext)/(Cm*ms) : 1
+    dm/dt = (am*(1 - m) - bm*m)/ms : 1
+    dn/dt = (an*(1 - n) - bn*n)/ms : 1
+    dh/dt = (ah*(1 - h) - bh*h)/ms : 1
+    dge/dt = -ge/taue : 1
+    dgi/dt = -gi/taui : 1
+    am = 0.32*4/exprel((13 - v + VT)/4) : 1
+    bm = 0.28*5/exprel((v - VT - 40)/5) : 1
+    ah = 0.128*exp((17 - v + VT)/18) : 1
+    bh = 4/(1 + exp((40 - v + VT)/5)) : 1
+    an = 0.032*5/exprel((15 - v + VT)/5) : 1
+    bn = 0.5*exp((10 - v + VT)/40) : 1
+    Iext = Ib + 0.15*i + Ia*sin(2*pi*fd*t + 0.7*i) : 1
+    Ib : 1 (constant)
+  }
+  threshold: v > -20;
+  refractory: 3*ms;
+  method: exponential_euler;
+  init {
+    v = El + 1.5*i
+    m = 0.05
+    h = 0.6
+    n = 0.32
+    Ib = Ib_e
+  }
+}
+
+neurons In[NI] {
+  equations {
+    dv/dt = (gl*(El - v) + ge*(Ee - v) + gi*(Ei - v) - gna*(m*m*m)*h*(v - ENa) - gkd*(n*n*n*n)*(v - EK) + Iext)/(Cm*ms) : 1
+    dm/dt = (am*(1 - m) - bm*m)/ms : 1
+    dn/dt = (an*(1 - n) - bn*n)/ms : 1
+    dh/dt = (ah*(1 - h) - bh*h)/ms : 1
+    dge/dt = -ge/taue : 1
+    dgi/dt = -gi/taui : 1
+    am = 0.32*4/exprel((13 - v + VT)/4) : 1
+    bm = 0.28*5/exprel((v - VT - 40)/5) : 1
+    ah = 0.128*exp((17 - v + VT)/18) : 1
+    bh = 4/(1 + exp((40 - v + VT)/5)) : 1
+    an = 0.032*5/exprel((15 - v + VT)/5) : 1
+    bn = 0.5*exp((10 - v + VT)/40) : 1
+    Iext = Ib + 0.15*i + Ia*sin(2*pi*fd*t + 0.7*i) : 1
+    Ib : 1 (constant)
+  }
+  threshold: v > -20;
+  refractory: 3*ms;
+  method: exponential_euler;
+  init {
+    v = El - 2*i
+    m = 0.05
+    h = 0.6
+    n = 0.32
+    Ib = Ib_i
+  }
+}
+
+synapses See (Ex -> Ex) {
+  equations { w : 1 }
+  connect: random(conn_p, conn_seed);
+  delay: 1.5*ms;
+  on_pre { ge_post += w }
+  init { w = we*(1 + 0.1*j - 0.05*i) }
+}
+
+synapses Sei (Ex -> In) {
+  connect: all_to_all;
+  delay: 0.8*ms;
+  on_pre { ge_post += we }
+}
+
+synapses Sie (In -> Ex) {
+  connect: all_to_all;
+  on_pre { gi_post += wi }
+}
+
+synapses Sii (In -> In) {
+  connect: all_to_all_noself;
+  delay: 0.3*ms;
+  on_pre { gi_post += wi }
+}
+
+loop {
+  step;
+}
+
+record Ex.v, Ex.m, Ex.n, Ex.h, Ex.ge, Ex.gi, Ex.spike, In.v, In.m, In.n, In.h, In.ge, In.gi, In.spike, See.w;

@@ -1,0 +1,135 @@
+# Reference model for the Brian2 cross-check (tests/crosscheck/brian_check.py
+# builds the same network with the Brian2 API). Placeholder numbers only.
+model bref;
+dt = 0.1*ms;
+
+const NA = 5;
+const NB = 4;
+const NC = 3;
+const ND = 6;
+const NE = 4;
+const tau = 10*ms;
+const taue = 5*ms;
+const taupre = 20*ms;
+const taupost = 15*ms;
+const Apre = 0.02;
+const Apost = -0.021;
+const wmax = 1.0;
+
+neurons A[NA] {
+  equations {
+    dv/dt = (-v + I)/tau : 1 (unless refractory)
+    I : 1
+  }
+  threshold: v > 1.0;
+  reset { v = 0 }
+  refractory: 2*ms;
+  method: exponential_euler;
+  init { v = 0.1*i }
+}
+
+neurons B[NB] {
+  equations {
+    dv/dt = (ge - v)/tau : 1
+    dge/dt = -ge/taue : 1
+  }
+  threshold: v > 0.25;
+  reset {
+    v = 0
+    ge = ge*0.5
+  }
+  method: exponential_euler;
+}
+
+neurons C[NC] {
+  equations {
+    dv/dt = (0.5 + v*v - u)/tau : 1
+    du/dt = (0.2*v - u)/(5*tau) : 1
+  }
+  threshold: v > 2;
+  reset {
+    v = -1
+    u += 0.5
+  }
+  method: euler;
+  init { v = -0.5 + 0.2*i }
+}
+
+neurons D[ND] {
+  equations {
+    dv/dt = (I0 - v)/tau : 1 (unless refractory)
+    I0 : 1
+  }
+  threshold: v > 0.9;
+  reset { v = 0 }
+  refractory: 1.25*ms;
+  method: exact;
+  init { I0 = 1.0 + 0.1*i }
+}
+
+synapses Sab (A -> B) {
+  equations {
+    w : 1
+    dapre/dt = -apre/taupre : 1 (event-driven)
+    dapost/dt = -apost/taupost : 1 (event-driven)
+  }
+  connect: all_to_all;
+  on_pre {
+    ge_post += w
+    apre += Apre
+    w = clip(w + apost, 0, wmax)
+  }
+  on_post {
+    apost += Apost
+    w = clip(w + apre, 0, wmax)
+  }
+  init { w = 0.3 + 0.05*i + 0.02*j }
+}
+
+synapses Sba (B -> A) {
+  equations { g : 1 }
+  connect: pairs { (0,0), (1,2), (2,4), (3,1), (0,3) };
+  on_pre { v_post -= g }
+  init { g = 0.05 + 0.01*i }
+}
+
+# delayed pathways (pre: 7 ticks, post: 3 ticks) with an event-driven variable
+neurons E[NE] {
+  equations { dv/dt = -v/tau : 1 }
+  threshold: v > 0.5;
+  reset { v = 0 }
+  method: exact;
+}
+
+synapses Sae (A -> E) {
+  equations {
+    w : 1
+    dx/dt = -x/taupre : 1 (event-driven)
+  }
+  connect: all_to_all;
+  delay: 0.7*ms;
+  delay_post: 0.3*ms;
+  on_pre {
+    v_post += w
+    x += 0.1
+  }
+  on_post {
+    w = clip(w + 0.05*x - 0.01, 0, 1)
+  }
+  init { w = 0.2 + 0.03*j }
+}
+
+# lastspike of both ends, including the value before the first spike
+synapses Sad (A -> D) {
+  equations { g : 1 }
+  connect: pairs { (0,0), (1,1), (2,2), (3,3), (4,4), (0,5) };
+  on_pre { v_post += g * int((t - lastspike_post) > 3*ms) + 0.01 * exp(-(t - lastspike_pre)/taue) }
+  init { g = 0.05 }
+}
+
+loop {
+  A.I = 1.5 + 0.8*sin(0.05*k + i);
+  step;
+}
+
+record A.v, A.spike, B.v, B.ge, B.spike, C.v, C.u, C.spike, D.v, D.spike, Sab.w, Sab.apre, Sab.apost, E.v, E.spike, Sae.w, Sae.x;

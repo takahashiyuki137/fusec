@@ -1,0 +1,20 @@
+# Port test model: every element of the output carries the same number, so a
+# reader can tell a consistent copy from a torn one.
+model fan;
+dt = 1*ms;
+const NV = 64;
+
+state v[NV] = 0;
+
+port in  cmd[4] from other;
+port out data[NV] to other;
+port out flags[NV] : bit to other;
+
+loop {
+  recv cmd;
+  v = k + 1000000 * cmd[0];
+  data = v;
+  flags = (i + k) % 2;
+  send data;
+  send flags;
+}

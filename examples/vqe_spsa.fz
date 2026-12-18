@@ -1,0 +1,70 @@
+# vqe_spsa.fz - a variational loop with no neurons in it.
+#
+# The classical kernel is an optimiser with state (SPSA): per tick it draws a
+# random direction, evaluates the energy at theta + c*delta and theta - c*delta
+# (four samples: two points, two readout axes), and moves theta. The
+# whole iteration - random draw, four circuit evaluations, energy estimate,
+# update - is one tick of the fused program; no interpreter sits between the
+# optimiser and the circuits.
+#
+# Hamiltonian (placeholder problem): transverse-field Ising ring,
+#   H = - sum_i Z_i Z_(i+1) - h * sum_i X_i
+# Ansatz: two layers of RY with a CX ring in between.
+
+model vqe_spsa;
+
+const NQ    = 4;
+const NP    = 2 * NQ;      # parameters
+const SHOTS = 256;
+const h     = 1.0;
+const a0    = 0.15;        # step size
+const c0    = 0.2;         # perturbation size
+dt = 1*ms;                 # one optimiser iteration per tick
+
+# the same ansatz, read out along Z (B = 0) and along X (B = 1)
+for B in [0:1] {
+  circuit ansatz@B on qpu {
+    qubit[NQ] q;
+    bit[NQ] c;
+    input array[float[64], NP] p;
+    for int i in [0:NQ-1] { ry(p[i]) q[i]; }
+    for int i in [0:NQ-1] { cx q[i], q[(i + 1) % NQ]; }
+    for int i in [0:NQ-1] { ry(p[NQ + i]) q[i]; }
+    for int i in [0:NQ-1] { ry(-B * pi / 2) q[i]; }
+    c = measure q;
+  }
+}
+
+state theta[NP]  = 0.1 + 0.01 * i;
+state delta[NP]  = 1;
+state energy[1]  = 0;       # running estimate, exponentially averaged
+
+loop {
+  delta = 2 * (rand() < 0.5) - 1;
+  let ak = a0 / pow(k + 20, 0.602);
+  let ck = c0 / pow(k + 1, 0.101);
+  let tp = theta + ck * delta;
+  let tm = theta - ck * delta;
+  sample ansatz0(tp) shots SHOTS { zzp[NQ] = (1 - 2*b[i]) * (1 - 2*b[(i + 1) % NQ]); }
+  sample ansatz1(tp) shots SHOTS { xp[NQ]  = 1 - 2*b[i]; }
+  sample ansatz0(tm) shots SHOTS { zzm[NQ] = (1 - 2*b[i]) * (1 - 2*b[(i + 1) % NQ]); }
+  sample ansatz1(tm) shots SHOTS { xm[NQ]  = 1 - 2*b[i]; }
+  let ep = -sum(zzp) - h * sum(xp);
+  let em = -sum(zzm) - h * sum(xm);
+  theta -= ak * (ep - em) / (2 * ck) * delta;
+  energy = 0.95 * energy + 0.05 * 0.5 * (ep + em);
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample ansatz0 = 50*us + 2*us * shots;
+  cost sample ansatz1 = 50*us + 2*us * shots;
+  cost op = 1*ns;
+  margin = 50*us;
+}
+budget tick <= 4*ms;
+
+record energy, theta;

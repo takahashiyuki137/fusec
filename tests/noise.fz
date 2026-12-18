@@ -1,0 +1,22 @@
+# Noise-option test for the reference backend. No target block, so the gates
+# reach the backend as written: one x and one cx.
+#   exact outcome without noise: both bits 1
+#   depol1 = p : the Pauli after x flips qubit 0 back with probability 2p/3
+#   depol2 = p : the two-qubit Pauli after cx flips a given bit with probability 8p/15
+#   readout-flip = p : each bit reads wrong with probability p
+model noise;
+dt = 1*ms;
+
+circuit qc {
+  qubit[2] q;
+  bit[2] c;
+  x q[0];
+  cx q[0], q[1];
+  c = measure q;
+}
+
+loop {
+  m = sample qc() shots 60000;
+}
+
+record m;

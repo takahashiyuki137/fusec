@@ -1,0 +1,61 @@
+# two_sites.fz - two circuits on two remote sites, sampled in the same tick.
+# The scheduler submits both before collecting either, so the remote times
+# overlap instead of adding up. Placeholder numbers only.
+model two_sites;
+
+const NQ = 5;
+dt = 1*ms;
+const tau = 10*ms;
+
+neurons G[NQ] {
+  equations {
+    dv/dt = (-v + I) / tau : 1
+    I : 1
+  }
+  threshold: v > 1;
+  reset { v = 0 }
+}
+
+circuit qa on qpu_a {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { ry(theta[i]) q[i]; }
+  for int i in [0:NQ-2] { cx q[i], q[i + 1]; }
+  c = measure q;
+}
+
+circuit qb on qpu_b {
+  qubit[NQ] q;
+  bit[NQ] c;
+  input array[float[64], NQ] theta;
+  for int i in [0:NQ-1] { rx(theta[i]) q[i]; }
+  c = measure q;
+}
+
+state th[NQ] = 1.0;
+state diag = 0;
+
+loop {
+  ma = sample qa(th) shots 4;
+  mb = sample qb(th) shots 4;
+  diag = mean(G.v);             # does not need the samples: runs during the remote wait
+  G.I = 2 * ma + mb;
+  step;
+  th = pi * clip(G.v, 0, 1);
+}
+
+latency {
+  site host, qpu_a, qpu_b;
+  home host;
+  link host -> qpu_a = 5*us;
+  link qpu_a -> host = 5*us;
+  link host -> qpu_b = 8*us;
+  link qpu_b -> host = 8*us;
+  cost sample qa = 300*us;
+  cost sample qb = 250*us;
+  cost op = 1*ns;
+}
+budget tick <= 500*us;
+
+record G.v, ma, mb, diag;

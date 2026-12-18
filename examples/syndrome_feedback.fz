@@ -1,0 +1,97 @@
+# syndrome_feedback.fz - feedback on two time scales around a dynamic circuit.
+#
+#  inside one shot  : a three-qubit repetition code. Two parity checks are
+#                     measured mid-circuit, the scratch qubit is reset and
+#                     reused, and the correction is applied by operations
+#                     conditioned on the measured bits (feed-forward).
+#  from tick to tick: the same syndrome bits tell which data qubit was hit.
+#                     A classical kernel with state uses their rates to learn
+#                     a compensating rotation per qubit (dither + lock-in), so
+#                     the error it has to correct shrinks over time.
+#
+# The "error" is a synthetic over-rotation rx(err - comp) on each data qubit
+# that drifts slowly. Every number is a placeholder.
+#
+# Conditions are single bits, so the decoder uses the scratch qubit as a
+# quantum copy of one syndrome bit:   if (c1) cx anc, d1   flips d1 only when
+# both c0 (held in anc) and c1 are set.
+
+model syndrome_feedback;
+
+const SHOTS = 200;
+const dith  = 0.15;       # dither amplitude [rad]
+const gain  = 0.6;        # lock-in gain
+dt = 1*ms;
+
+circuit code on qpu {
+  qubit[3] d;             # data
+  qubit a;                # scratch (reset and reused)
+  bit[3] c;               # c0, c1 syndrome; c2 logical readout
+  input float[64] alpha;                   # logical state: ry(alpha)|0>
+  input array[float[64], 3] over;          # over-rotation left on each data qubit
+
+  ry(alpha) d[0];
+  cx d[0], d[1];
+  cx d[0], d[2];
+
+  for int i in [0:2] { rx(over[i]) d[i]; }
+
+  # parity d0 d1 -> c0, parity d1 d2 -> c1 (scratch qubit reused)
+  cx d[0], a;  cx d[1], a;  c[0] = measure a;  reset a;
+  cx d[1], a;  cx d[2], a;  c[1] = measure a;  reset a;
+
+  # decode:  (c0,c1) = (1,0) -> d0   (1,1) -> d1   (0,1) -> d2
+  if (c[0]) x a;                          # a holds c0
+  if (c[1]) cx a, d[1];                   # c0 and c1
+  if (!c[1]) cx a, d[0];                  # c0 and not c1
+  reset a;
+  if (c[1]) x a;                          # a holds c1
+  if (!c[0]) cx a, d[2];                  # c1 and not c0
+  reset a;
+
+  # undo the encoding and the preparation; c2 = 1 is a logical error
+  # (for alpha != 0 a logical flip shows up as c2 = 1 with probability cos^2(alpha))
+  cx d[0], d[2];
+  cx d[0], d[1];
+  ry(-alpha) d[0];
+  c[2] = measure d[0];
+}
+
+state err[3]   = 0.5 + 0.2 * i;      # the drifting over-rotation (synthetic)
+state comp[3]  = 0;                  # learned compensation
+state prev[3]  = 0;                  # syndrome rates of the previous tick
+state rate[3]  = 0;
+state logical[1] = 0;                # running logical error rate
+state alpha[1] = 0;                  # logical |0>: c2 = 1 exactly when the logical bit was flipped
+
+loop {
+  err += 0.0002 * (i + 1) * cos(2 * pi * 0.5 * t);
+  let s    = 1 - 2 * (k % 2);                     # dither sign: +1, -1, +1, ...
+  let over = err - comp - dith * s;
+  sample code(alpha, over) shots SHOTS {
+    f0[1] = b[0] * (1 - b[1]);                    # shots in which d0 was corrected
+    f1[1] = b[0] * b[1];
+    f2[1] = (1 - b[0]) * b[1];
+    lerr[1] = b[2];
+  }
+  rate[0] = f0;
+  rate[1] = f1;
+  rate[2] = f2;
+  # lock-in: a higher rate at +dither than at -dither means comp is too large
+  comp -= gain * s * (rate - prev);
+  prev = rate;
+  logical = 0.98 * logical + 0.02 * lerr;
+}
+
+latency {
+  site host, qpu;
+  home host;
+  link host -> qpu = 5*us;
+  link qpu -> host = 5*us;
+  cost sample code = 80*us + 4*us * shots;
+  cost op = 1*ns;
+  margin = 50*us;
+}
+budget tick <= 1*ms;
+
+record err, comp, rate, logical;
